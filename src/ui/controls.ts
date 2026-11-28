@@ -86,6 +86,34 @@ export function initControls(
     plotsPanel.update();
   }
 
+    const prevBtn = document.createElement("button");
+    prevBtn.type = "button";
+    prevBtn.textContent = "←";
+
+    const nextBtn = document.createElement("button");
+    nextBtn.type = "button";
+    nextBtn.textContent = "→";
+    const slc_cnt = document.getElementById("subject-group");
+    slc_cnt?.appendChild(prevBtn);
+    slc_cnt?.appendChild(nextBtn);
+
+// 3. Switcher logic
+function switchOption(step: number): void {
+  const total = subjectSelect.options.length;
+  if (total === 0) return;
+
+  // Wraps around cleanly at both ends (0 -> last, last -> 0)
+  const nextIndex = (subjectSelect.selectedIndex + step + total) % total;
+  subjectSelect.selectedIndex = nextIndex;
+
+  // Trigger the 'change' event so external listeners stay in sync
+  subjectSelect.dispatchEvent(new Event("change"));
+}
+
+prevBtn.addEventListener("click", () => switchOption(-1));
+nextBtn.addEventListener("click", () => switchOption(1));
+
+    
   function populateSubjects(subjects: SubjectInfo[]): void {
     subjectSelect.innerHTML = '';
     for (const s of subjects) {
