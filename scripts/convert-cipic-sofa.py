@@ -13,6 +13,8 @@ Outputs:
 import json
 import os
 import sys
+from slab import HRTF
+
 from pathlib import Path
 
 import requests
@@ -23,38 +25,93 @@ except ImportError:
     print("ERROR: netCDF4 is required. Install with: pip install netcdf4", file=sys.stderr)
     sys.exit(1)
 
-BASE_URL = "https://sofacoustics.org/data/database/cipic"
+CIPIC_b = "https://sofacoustics.org/data/database/cipic"
+TDT_b = "https://sofacoustics.org/data/database/3d3a"
+AACH_b = "https://sofacoustics.org/data/database/aachen"
+ARI_b = "https://sofacoustics.org/data/database/ari"
+
+TDT_m=map(lambda x: (x,"3D3A Subject"+x),map(str,[1,2,4]+list(range(10,45)))) 
+AACH_m=map(lambda x: (x,"Aachen Subject"+x), [f"{i:02d}" for i in range(1, 49)])
+ARI_m=map(lambda x: (x,"ARI Subject"+x), [f"{i}" for i in [2,4,5,8]+list(range(10, 165))])
 
 # Subjects to convert: (id, label)
-SUBJECTS = [
-    ("003", "Subject 003"),
-    ("008", "Subject 008"),
-    ("021", "KEMAR Large Pinna (021)"),
-    ("040", "Subject 040"),
-    ("165", "KEMAR Small Pinna (165)"),
+_CIPIC_m = [
+("003","Subject 003"),
+	("008","Subject 008"),
+	("009","Subject 009"),
+	("010","Subject 010"),
+	("011","Subject 011"),
+	("012","Subject 012"),
+	("015","Subject 015"),
+	("017","Subject 017"),
+	("018","Subject 018"),
+	("019","Subject 019"),
+	("020","Subject 020"),
+	("021","Subject 021"),
+	("027","Subject 027"),
+	("028","Subject 028"),
+	("033","Subject 033"),
+	("040","Subject 040"),
+	("044","Subject 044"),
+	("048","Subject 048"),
+	("050","Subject 050"),
+	("051","Subject 051"),
+	("058","Subject 058"),
+	("059","Subject 059"),
+	("060","Subject 060"),
+	("061","Subject 061"),
+	("065","Subject 065"),
+	("119","Subject 119"),
+	("124","Subject 124"),
+	("126","Subject 126"),
+	("127","Subject 127"),
+	("131","Subject 131"),
+	("133","Subject 133"),
+	("134","Subject 134"),
+	("135","Subject 135"),
+	("137","Subject 137"),
+	("147","Subject 147"),
+	("148","Subject 148"),
+	("152","Subject 152"),
+	("153","Subject 153"),
+	("154","Subject 154"),
+	("155","Subject 155"),
+	("156","Subject 156"),
+	("158","Subject 158"),
+	("162","Subject 162"),
+	("163","Subject 163"),
+	("165","Subject 165")
 ]
+
+
+CIPIC_m=map(lambda t: (t[0],"CIPIC "+t[1]), _CIPIC_m)
 
 CACHE_DIR = Path("scripts/.sofa-cache")
 OUTPUT_DIR = Path("public/hrir")
 DECIMAL_PLACES = 6
 
 
-def download_sofa(subject_id: str) -> Path:
-    """Download a CIPIC SOFA file, caching locally."""
+
+def download_subj(subject_id: str, base_url: str, pf: str, sf: str,raw: bool) -> Path:
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    filename = f"subject_{subject_id}.sofa"
+    filename = f"{pf}{subject_id}{sf}.sofa"
     cached = CACHE_DIR / filename
     if cached.exists():
         print(f"  Using cached {cached}")
         return cached
-
-    url = f"{BASE_URL}/{filename}"
+    url = f"{base_url}/{filename}"
     print(f"  Downloading {url} ...")
     resp = requests.get(url, timeout=120)
     resp.raise_for_status()
     cached.write_bytes(resp.content)
+    # WIP; may throw exception; if raw HRTF provided (non-DTF/diffuse-field EQed, case of Aachen dataset)
+    if raw:
+        sofa_obj = HRTF(cached)
+        ress = sofa_obj.diffuse_field_equalization()
+        ress.write_sofa(cached)
     print(f"  Saved to {cached} ({len(resp.content) / 1024:.0f} KB)")
     return cached
+
 
 
 def convert_sofa_to_json(sofa_path: Path, subject_id: str, label: str) -> dict:
@@ -88,18 +145,15 @@ def convert_sofa_to_json(sofa_path: Path, subject_id: str, label: str) -> dict:
     }
 
 
-def main():
+def init(manifest,ds: list[tuple[str,str]],base_url: str, pf: str, sf:str, raw: bool):
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    manifest = []
-
-    for subject_id, label in SUBJECTS:
+    for subject_id, label in ds:
         print(f"\nProcessing subject {subject_id} ({label})...")
         try:
-            sofa_path = download_sofa(subject_id)
+            sofa_path = download_subj(subject_id, base_url, pf, sf, raw)
             dataset = convert_sofa_to_json(sofa_path, subject_id, label)
 
-            out_file = OUTPUT_DIR / f"{subject_id}.json"
+            out_file = OUTPUT_DIR / f"{pf}{subject_id}{sf}.json"
             with open(out_file, "w") as f:
                 json.dump(dataset, f, separators=(",", ":"))
 
@@ -110,12 +164,31 @@ def main():
             manifest.append({
                 "id": subject_id,
                 "label": label,
-                "file": f"{subject_id}.json",
+                "file": f"{pf}{subject_id}{sf}.json",
             })
         except Exception as e:
             print(f"  ERROR processing subject {subject_id}: {e}", file=sys.stderr)
+            # Write manifest
+        
 
-    # Write manifest
+
+TDT=(TDT_m,TDT_b,"Subject","_HRIRs_dfeq",False)
+AACH=(AACH_m,AACH_b,"MRT","",True)
+CIPIC=(CIPIC_m,CIPIC_b,"subject_","",False)
+ARI=(ARI_m,ARI_b,"dtf_nh","",False)
+
+def main():
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    manifest = []
+    # print(f"\nFetching ARI data")
+    # init(manifest,*ARI)                   # works, low base impulse amplification (maybe just some SOFA format stuff)
+    print(f"\nFetching 3D3A data")
+    init(manifest,*TDT)
+    print(f"\nFetching CIPIC data")
+    init(manifest,*CIPIC)
+    # print(f"\nFetching AACH data")
+    # init(manifest,*AACH)                  # see comments on download_subj
     manifest_path = OUTPUT_DIR / "subjects.json"
     with open(manifest_path, "w") as f:
         json.dump(manifest, f, indent=2)
